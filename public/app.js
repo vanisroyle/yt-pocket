@@ -35,6 +35,7 @@ let lastResults = Array.isArray(state.lastResults) ? state.lastResults : [];
 let continuation = state.continuation || '';
 let searchRequest = 0;
 let playerRequest = 0;
+let loadedVideoId = '';
 
 function loadState() {
   try {
@@ -214,8 +215,14 @@ async function play(item, context = { type: 'single' }) {
     return;
   }
   const normalized = normalizeVideo(item);
+  if (current && Number.isFinite(video.currentTime)) {
+    sessionStorage.setItem(`resume-${current.id}`, String(video.currentTime));
+    if (state.current?.id === current.id) state.position = video.currentTime;
+  }
+  loadedVideoId = '';
   video.pause();
   current = normalized;
+  const playbackId = normalized.id;
   if (context?.type === 'playlist-item') {
     currentSource = 'playlist';
     currentPlaylistId = context.playlistId;
@@ -243,9 +250,11 @@ async function play(item, context = { type: 'single' }) {
     video.style.backgroundSize = 'cover';
     video.style.backgroundPosition = 'center';
     video.load();
-    const resumeAt = Number(sessionStorage.getItem(`resume-${current.id}`) || (state.current?.id === current.id ? state.position || 0 : 0));
+    const resumeAt = Number(sessionStorage.getItem(`resume-${playbackId}`) || (state.current?.id === playbackId ? state.position || 0 : 0));
     video.addEventListener('loadedmetadata', function once() {
       video.removeEventListener('loadedmetadata', once);
+      if (request !== playerRequest || current?.id !== playbackId) return;
+      loadedVideoId = playbackId;
       if (resumeAt > 4 && resumeAt < video.duration - 12) video.currentTime = resumeAt;
       video.play().catch(() => setStatus('Tap the video to start playback.'));
     });
@@ -711,7 +720,7 @@ qualityEl.addEventListener('change', () => {
 video.addEventListener('ended', next);
 let lastPositionWrite = 0;
 video.addEventListener('timeupdate', () => {
-  if (!current || !Number.isFinite(video.currentTime)) return;
+  if (!current || current.id !== loadedVideoId || !Number.isFinite(video.currentTime)) return;
   sessionStorage.setItem(`resume-${current.id}`, String(video.currentTime));
   if (Math.abs(video.currentTime - lastPositionWrite) >= 5) {
     lastPositionWrite = video.currentTime;
