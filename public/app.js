@@ -258,7 +258,9 @@ async function play(item, context = { type: 'single' }) {
       if (resumeAt > 4 && resumeAt < video.duration - 12) video.currentTime = resumeAt;
       video.play().catch(() => setStatus('Tap the video to start playback.'));
     });
+    const continuingSavedVideo = state.current?.id === current.id;
     state.current = current;
+    if (!continuingSavedVideo) state.position = 0;
     save();
     renderResume();
     renderNow(current, data.selected);
