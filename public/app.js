@@ -20,17 +20,22 @@ const DEFAULT_STATE = {
   queue: [],
   quality: 'audio',
   repeat: 'off',
-  lastSearch: ''
+  lastSearch: '',
+  lastResults: [],
+  continuation: '',
+  current: null,
+  position: 0
 };
 
 let state = loadState();
 let current = null;
 let currentSource = 'single';
 let currentPlaylistId = null;
-let lastResults = [];
-let continuation = '';
+let lastResults = Array.isArray(state.lastResults) ? state.lastResults : [];
+let continuation = state.continuation || '';
 let searchRequest = 0;
 let playerRequest = 0;
+let loadedVideoId = '';
 
 function loadState() {
   try {
@@ -41,13 +46,22 @@ function loadState() {
 }
 
 function save() {
-  localStorage.setItem(STORE_KEY, JSON.stringify({
-    playlists: state.playlists,
-    history: state.history.slice(0, 100),
-    queue: state.queue,
-    quality: state.quality,
-    repeat: state.repeat
-  }));
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify({
+      playlists: state.playlists,
+      history: state.history.slice(0, 100),
+      queue: state.queue,
+      quality: state.quality,
+      repeat: state.repeat,
+      lastSearch: state.lastSearch || '',
+      lastResults,
+      continuation,
+      current: state.current || null,
+      position: state.position || 0
+    }));
+  } catch {
+    // Playback should continue even if browser storage is full or unavailable.
+  }
 }
 
 function setStatus(message = '', isError = false) {
@@ -71,13 +85,24 @@ function normalizeVideo(item) {
   };
 }
 
+function validVideoId(id) {
+  return /^[a-zA-Z0-9_-]{11}$/.test(id || '');
+}
+
 function videoIdFromInput(value) {
   const input = value.trim();
   if (/^[a-zA-Z0-9_-]{11}$/.test(input)) return input;
   try {
     const url = new URL(input);
-    if (url.hostname === 'youtu.be') return url.pathname.slice(1).split('/')[0];
-    if (url.searchParams.get('v')) return url.searchParams.get('v');
+    if (url.hostname === 'youtu.be') {
+      const id = url.pathname.slice(1).split('/')[0];
+      if (validVideoId(id)) return id;
+    }
+    const host = url.hostname.toLowerCase();
+    const youtubeHost = host === 'youtube.com' || host.endsWith('.youtube.com');
+    if (!youtubeHost) return null;
+    const watchId = url.searchParams.get('v');
+    if (validVideoId(watchId)) return watchId;
     const match = url.pathname.match(/\/(shorts|embed|live)\/([a-zA-Z0-9_-]{11})/);
     if (match) return match[2];
   } catch {}
@@ -86,8 +111,10 @@ function videoIdFromInput(value) {
 
 async function api(path) {
   const response = await fetch(path);
-  const data = await response.json().catch(() => ({}));
+  const type = response.headers.get('content-type') || '';
+  const data = type.includes('application/json') ? await response.json().catch(() => ({})) : {};
   if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
+  if (!type.includes('application/json')) throw new Error('The server returned an unexpected non-JSON response');
   return data;
 }
 
@@ -105,9 +132,10 @@ function itemCard(item, actions = {}) {
       <div class="meta">${escapeHtml(item.channel || '')}${item.views ? ` · ${escapeHtml(item.views)}` : ''}${item.published ? ` · ${escapeHtml(item.published)}` : ''}</div>
       <div class="row-actions"></div>
     </div>`;
-  card.querySelector('.thumb-button').addEventListener('click', () => play(item, actions.playContext));
+  const playAction = () => actions.onPlay ? actions.onPlay(item) : play(item, actions.playContext);
+  card.querySelector('.thumb-button').addEventListener('click', playAction);
   const row = card.querySelector('.row-actions');
-  addButton(row, 'Play', () => play(item, actions.playContext), 'primary');
+  addButton(row, 'Play', playAction, 'primary');
   if (actions.queue !== false) addButton(row, 'Queue', () => addToQueue(item));
   if (actions.playlist !== false) addButton(row, 'Add', () => choosePlaylistAndAdd(item));
   if (actions.remove) addButton(row, 'Remove', actions.remove);
@@ -144,9 +172,12 @@ async function search(query, append = false) {
     continuation = data.continuation || '';
     const videos = (data.videos || []).map(normalizeVideo);
     lastResults = append ? [...lastResults, ...videos] : videos;
+    state.lastSearch = query;
+    save();
     renderResults();
-    moreBtn.classList.toggle('hidden', !continuation);
+    moreBtn.classList.toggle('hidden', !continuation || !lastResults.length);
     if (!lastResults.length) resultsEl.innerHTML = '<div class="empty-state">No videos found.</div>';
+    if (!append && matchMedia('(max-width: 680px)').matches) setTimeout(() => resultsEl.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
   } catch (error) {
     if (request !== searchRequest) return;
     resultsEl.innerHTML = `<div class="empty-state">Search failed: ${escapeHtml(error.message)}</div>`;
@@ -179,9 +210,19 @@ function playList(items, first = null, playlistId = null) {
 }
 
 async function play(item, context = { type: 'single' }) {
-  if (!item?.id) return;
+  if (!validVideoId(item?.id)) {
+    setStatus('That does not look like a valid YouTube video link.', true);
+    return;
+  }
   const normalized = normalizeVideo(item);
+  if (current && current.id === loadedVideoId && Number.isFinite(video.currentTime)) {
+    sessionStorage.setItem(`resume-${current.id}`, String(video.currentTime));
+    if (state.current?.id === current.id) state.position = video.currentTime;
+  }
+  loadedVideoId = '';
+  video.pause();
   current = normalized;
+  const playbackId = normalized.id;
   if (context?.type === 'playlist-item') {
     currentSource = 'playlist';
     currentPlaylistId = context.playlistId;
@@ -196,6 +237,7 @@ async function play(item, context = { type: 'single' }) {
     currentSource = 'single';
     currentPlaylistId = null;
   }
+  document.querySelector('.player-card').classList.add('is-playing');
   renderNow(normalized, 'Loading stream…');
   const request = ++playerRequest;
   try {
@@ -203,13 +245,24 @@ async function play(item, context = { type: 'single' }) {
     if (request !== playerRequest) return;
     current = { ...normalized, title: data.title || normalized.title, channel: data.author || normalized.channel, thumbnail: data.thumbnail || normalized.thumbnail };
     video.src = data.source;
+    video.poster = current.thumbnail;
+    video.style.backgroundImage = state.quality === 'audio' ? `linear-gradient(rgba(0,0,0,.35), rgba(0,0,0,.35)), url("${current.thumbnail}")` : '';
+    video.style.backgroundSize = 'cover';
+    video.style.backgroundPosition = 'center';
     video.load();
-    const resumeAt = Number(sessionStorage.getItem(`resume-${current.id}`) || 0);
+    const resumeAt = Number(sessionStorage.getItem(`resume-${playbackId}`) || (state.current?.id === playbackId ? state.position || 0 : 0));
     video.addEventListener('loadedmetadata', function once() {
       video.removeEventListener('loadedmetadata', once);
+      if (request !== playerRequest || current?.id !== playbackId) return;
+      loadedVideoId = playbackId;
       if (resumeAt > 4 && resumeAt < video.duration - 12) video.currentTime = resumeAt;
       video.play().catch(() => setStatus('Tap the video to start playback.'));
     });
+    const continuingSavedVideo = state.current?.id === current.id;
+    state.current = current;
+    if (!continuingSavedVideo) state.position = 0;
+    save();
+    renderResume();
     renderNow(current, data.selected);
     addHistory(current);
     updateMediaSession(current);
@@ -249,13 +302,15 @@ function addHistory(item) {
   renderHistory();
 }
 
-function addToQueue(item) {
+function addToQueue(item, force = false) {
   const normalized = normalizeVideo(item);
-  if (!state.queue.some((entry) => entry.id === normalized.id)) state.queue.push(normalized);
+  const duplicate = !force && (state.queue.some((entry) => entry.id === normalized.id) || current?.id === normalized.id);
+  if (!duplicate) state.queue.push(normalized);
   save();
   renderQueue();
-  setStatus(`Queued “${normalized.title}”.`);
-  if (!current) next();
+  setStatus(duplicate ? `“${normalized.title}” is already queued or playing.` : `Queued “${normalized.title}”.`);
+  if (!current && !duplicate) next();
+  return !duplicate;
 }
 
 function next() {
@@ -294,7 +349,14 @@ function renderQueue() {
   state.queue.forEach((item, index) => {
     queueList.append(itemCard(item, {
       playlist: false,
+      queue: false,
       playContext: { type: 'queue-manual' },
+      onPlay(entry) {
+        state.queue.splice(index, 1);
+        save();
+        renderQueue();
+        play(entry, { type: 'queue' });
+      },
       remove() {
         state.queue.splice(index, 1);
         save();
@@ -308,6 +370,100 @@ function renderQueue() {
         });
       }
     }));
+  });
+}
+
+
+function closeModal() {
+  const root = $('#modalRoot');
+  root.classList.remove('open');
+  root.innerHTML = '';
+}
+
+function openModal(title, render) {
+  const root = $('#modalRoot');
+  root.innerHTML = '';
+  const sheet = document.createElement('section');
+  sheet.className = 'modal-sheet';
+  sheet.setAttribute('role', 'dialog');
+  sheet.setAttribute('aria-modal', 'true');
+  sheet.setAttribute('aria-label', title);
+  sheet.innerHTML = `<div class="modal-head"><h3>${escapeHtml(title)}</h3><button class="modal-close" type="button" aria-label="Close">×</button></div><div class="modal-body"></div>`;
+  root.append(sheet);
+  root.classList.add('open');
+  const close = () => closeModal();
+  sheet.querySelector('.modal-close').addEventListener('click', close);
+  root.addEventListener('click', (event) => { if (event.target === root) close(); }, { once: true });
+  render(sheet.querySelector('.modal-body'), close);
+  const input = sheet.querySelector('input');
+  if (input) setTimeout(() => input.focus(), 30);
+}
+
+function textInput(placeholder, value = '') {
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.placeholder = placeholder;
+  input.value = value;
+  input.maxLength = 80;
+  return input;
+}
+
+function openNewPlaylistModal(afterCreate = null) {
+  openModal('New playlist', (body, close) => {
+    const input = textInput('Playlist name', 'Favorites');
+    const actions = document.createElement('div');
+    actions.className = 'modal-actions';
+    const create = addButton(actions, 'Create', () => {
+      const playlist = createPlaylist(input.value);
+      if (!playlist) {
+        input.focus();
+        return;
+      }
+      close();
+      if (afterCreate) afterCreate(playlist);
+    }, 'primary');
+    addButton(actions, 'Cancel', close);
+    input.addEventListener('keydown', (event) => { if (event.key === 'Enter') create.click(); });
+    body.append(input, actions);
+  });
+}
+
+function openRenamePlaylistModal(playlist) {
+  openModal('Rename playlist', (body, close) => {
+    const input = textInput('Playlist name', playlist.name);
+    const actions = document.createElement('div');
+    actions.className = 'modal-actions';
+    const saveButton = addButton(actions, 'Save', () => {
+      if (!input.value.trim()) {
+        input.focus();
+        return;
+      }
+      playlist.name = input.value.trim().slice(0, 80);
+      save();
+      renderPlaylists();
+      close();
+    }, 'primary');
+    addButton(actions, 'Cancel', close);
+    input.addEventListener('keydown', (event) => { if (event.key === 'Enter') saveButton.click(); });
+    body.append(input, actions);
+  });
+}
+
+function confirmDeletePlaylist(playlist) {
+  openModal('Delete playlist?', (body, close) => {
+    const copy = document.createElement('p');
+    copy.className = 'hint';
+    copy.textContent = `“${playlist.name}” and its ${playlist.items.length} saved video${playlist.items.length === 1 ? '' : 's'} will be removed from this device.`;
+    const actions = document.createElement('div');
+    actions.className = 'modal-actions';
+    addButton(actions, 'Delete', () => {
+      state.playlists = state.playlists.filter((entry) => entry.id !== playlist.id);
+      save();
+      renderPlaylists();
+      close();
+    }, 'danger');
+    addButton(actions, 'Cancel', close);
+    body.append(copy, actions);
   });
 }
 
@@ -326,36 +482,61 @@ function createPlaylist(name) {
 }
 
 function choosePlaylistAndAdd(item) {
-  if (!state.playlists.length) {
-    const name = prompt('Create your first playlist:', 'Favorites');
-    if (!createPlaylist(name)) return;
-  }
-  const names = state.playlists.map((playlist, index) => `${index + 1}. ${playlist.name}`).join('\n');
-  const answer = prompt(`Add to which playlist?\n${names}`, '1');
-  if (!answer) return;
-  const index = Number(answer.trim()) - 1;
-  const playlist = state.playlists[index] || findPlaylist(answer.trim());
-  if (!playlist) {
-    setStatus('Playlist not found.', true);
-    return;
-  }
-  addToPlaylist(playlist.id, item);
+  openModal('Add to playlist', (body, close) => {
+    const picker = document.createElement('div');
+    picker.className = 'playlist-picker';
+    if (!state.playlists.length) {
+      const empty = document.createElement('p');
+      empty.className = 'hint';
+      empty.textContent = 'No playlists yet. Create one below, then this video will be saved into it.';
+      picker.append(empty);
+    }
+    for (const playlist of state.playlists) {
+      const choice = document.createElement('button');
+      choice.type = 'button';
+      choice.className = 'playlist-choice';
+      choice.innerHTML = `<span>${escapeHtml(playlist.name)}</span><small>${playlist.items.length} video${playlist.items.length === 1 ? '' : 's'}</small>`;
+      choice.addEventListener('click', () => {
+        addToPlaylist(playlist.id, item);
+        close();
+      });
+      picker.append(choice);
+    }
+    const divider = document.createElement('p');
+    divider.className = 'hint';
+    divider.textContent = 'Or create a new playlist';
+    const input = textInput('New playlist name', 'Favorites');
+    const actions = document.createElement('div');
+    actions.className = 'modal-actions';
+    const create = addButton(actions, 'Create and add', () => {
+      const playlist = createPlaylist(input.value);
+      if (!playlist) {
+        input.focus();
+        return;
+      }
+      addToPlaylist(playlist.id, item);
+      close();
+    }, 'primary');
+    input.addEventListener('keydown', (event) => { if (event.key === 'Enter') create.click(); });
+    body.append(picker, divider, input, actions);
+  });
 }
 
 function addToPlaylist(id, item) {
   const playlist = findPlaylist(id);
   if (!playlist) return;
   const normalized = normalizeVideo(item);
-  if (!playlist.items.some((entry) => entry.id === normalized.id)) playlist.items.push(normalized);
+  const duplicate = playlist.items.some((entry) => entry.id === normalized.id);
+  if (!duplicate) playlist.items.push(normalized);
   save();
   renderPlaylists();
-  setStatus(`Saved to “${playlist.name}”.`);
+  setStatus(duplicate ? `Already in “${playlist.name}”.` : `Saved to “${playlist.name}”.`);
 }
 
 function renderPlaylists() {
   playlistsEl.innerHTML = '';
   if (!state.playlists.length) {
-    playlistsEl.innerHTML = '<div class="empty-state">No playlists yet. They will be stored locally on this phone.</div>';
+    playlistsEl.innerHTML = '<div class="empty-state">No playlists yet. They will be stored locally on this device.</div>';
     return;
   }
   for (const playlist of state.playlists) {
@@ -366,23 +547,12 @@ function renderPlaylists() {
     details.innerHTML = `<summary><span>${escapeHtml(playlist.name)}</span><span class="playlist-count">${count}</span></summary>`;
     const actions = document.createElement('div');
     actions.className = 'playlist-actions';
-    addButton(actions, 'Play all', () => playlist.items.length && playList(playlist.items, playlist.items[0], playlist.id), 'primary');
-    addButton(actions, 'Shuffle', () => playlist.items.length && playList(shuffle(playlist.items), null, playlist.id));
-    addButton(actions, 'Rename', () => {
-      const name = prompt('Playlist name:', playlist.name);
-      if (name?.trim()) {
-        playlist.name = name.trim().slice(0, 80);
-        save();
-        renderPlaylists();
-      }
-    });
-    addButton(actions, 'Delete', () => {
-      if (confirm(`Delete playlist “${playlist.name}”?`)) {
-        state.playlists = state.playlists.filter((entry) => entry.id !== playlist.id);
-        save();
-        renderPlaylists();
-      }
-    }, 'danger');
+    const playAllButton = addButton(actions, 'Play all', () => playlist.items.length && playList(playlist.items, playlist.items[0], playlist.id), 'primary');
+    const shuffleButton = addButton(actions, 'Shuffle', () => playlist.items.length && playList(shuffle(playlist.items), null, playlist.id));
+    playAllButton.disabled = !playlist.items.length;
+    shuffleButton.disabled = !playlist.items.length;
+    addButton(actions, 'Rename', () => openRenamePlaylistModal(playlist));
+    addButton(actions, 'Delete', () => confirmDeletePlaylist(playlist), 'danger');
     details.append(actions);
 
     const items = document.createElement('div');
@@ -397,18 +567,30 @@ function renderPlaylists() {
       row.querySelector('img').addEventListener('click', () => play(item, { type: 'playlist-item', playlistId: playlist.id }));
       row.querySelector('.video-title').addEventListener('click', () => play(item, { type: 'playlist-item', playlistId: playlist.id }));
       const rowActions = row.querySelector('.row-actions');
-      addButton(rowActions, '▲', () => {
+      const upButton = addButton(rowActions, '↑', () => {
         if (index > 0) {
           [playlist.items[index - 1], playlist.items[index]] = [playlist.items[index], playlist.items[index - 1]];
           save();
           renderPlaylists();
         }
       });
-      addButton(rowActions, '×', () => {
+      upButton.setAttribute('aria-label', `Move ${item.title} up`);
+      upButton.disabled = index === 0;
+      const downButton = addButton(rowActions, '↓', () => {
+        if (index < playlist.items.length - 1) {
+          [playlist.items[index + 1], playlist.items[index]] = [playlist.items[index], playlist.items[index + 1]];
+          save();
+          renderPlaylists();
+        }
+      });
+      downButton.setAttribute('aria-label', `Move ${item.title} down`);
+      downButton.disabled = index === playlist.items.length - 1;
+      const removeButton = addButton(rowActions, '×', () => {
         playlist.items.splice(index, 1);
         save();
         renderPlaylists();
       });
+      removeButton.setAttribute('aria-label', `Remove ${item.title} from playlist`);
       items.append(row);
     });
     if (!playlist.items.length) items.innerHTML = '<div class="empty-state">This playlist is empty.</div>';
@@ -483,8 +665,11 @@ $('#searchForm').addEventListener('submit', (event) => {
   if (!value) return;
   const id = videoIdFromInput(value);
   document.querySelector('[data-tab="search"]').click();
+  const youtubeLink = /^https?:\/\/([^/]*\.)?(youtube\.com|youtu\.be)(\/|$)/i.test(value);
   if (id) {
     play({ id, title: 'Opening video…', thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` });
+  } else if (youtubeLink) {
+    setStatus('That YouTube link does not contain a valid video ID.', true);
   } else {
     state.lastSearch = value;
     search(value);
@@ -492,7 +677,7 @@ $('#searchForm').addEventListener('submit', (event) => {
 });
 
 moreBtn.addEventListener('click', () => search(state.lastSearch, true));
-$('#newPlaylistBtn').addEventListener('click', () => createPlaylist(prompt('Playlist name:', 'New playlist')));
+$('#newPlaylistBtn').addEventListener('click', () => openNewPlaylistModal());
 $('#clearQueueBtn').addEventListener('click', () => { state.queue = []; save(); renderQueue(); });
 $('#clearHistoryBtn').addEventListener('click', () => { state.history = []; save(); renderHistory(); });
 $('#exportBtn').addEventListener('click', exportBackup);
@@ -508,7 +693,16 @@ $('#pipBtn').addEventListener('click', async () => {
   }
 });
 $('#addCurrentBtn').addEventListener('click', () => current ? choosePlaylistAndAdd(current) : setStatus('Play something first.'));
-$('#queueCurrentBtn').addEventListener('click', () => current ? addToQueue(current) : setStatus('Play something first.'));
+$('#queueCurrentBtn').addEventListener('click', () => current ? addToQueue(current, true) : setStatus('Play something first.'));
+$('#resumeBtn').addEventListener('click', () => {
+  if (!state.current) {
+    setStatus('No saved playback to resume.');
+    return;
+  }
+  const existing = Number(sessionStorage.getItem(`resume-${state.current.id}`) || 0);
+  sessionStorage.setItem(`resume-${state.current.id}`, String(Math.max(existing, state.position || 0)));
+  play(state.current, { type: 'resume' });
+});
 $('#repeatBtn').addEventListener('click', () => {
   state.repeat = state.repeat === 'off' ? 'list' : 'off';
   save();
@@ -519,14 +713,22 @@ qualityEl.addEventListener('change', () => {
   save();
   if (current) {
     sessionStorage.setItem(`resume-${current.id}`, String(video.currentTime || 0));
+    state.position = video.currentTime || 0;
+    save();
     play(current, { type: 'queue' });
   }
 });
 
 video.addEventListener('ended', next);
+let lastPositionWrite = 0;
 video.addEventListener('timeupdate', () => {
-  if (!current || !Number.isFinite(video.currentTime)) return;
+  if (!current || current.id !== loadedVideoId || !Number.isFinite(video.currentTime)) return;
   sessionStorage.setItem(`resume-${current.id}`, String(video.currentTime));
+  if (Math.abs(video.currentTime - lastPositionWrite) >= 5) {
+    lastPositionWrite = video.currentTime;
+    state.position = video.currentTime;
+    save();
+  }
 });
 video.addEventListener('error', () => {
   if (current) setStatus('Playback failed. Try Low data or Audio only, or test another video.', true);
@@ -539,7 +741,11 @@ for (const button of document.querySelectorAll('.tabs button')) {
   });
 }
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && $('#modalRoot').classList.contains('open')) closeModal();
+});
+
+if ('serviceWorker' in navigator && window.isSecureContext) {
   window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
 }
 
@@ -547,9 +753,24 @@ function renderRepeat() {
   $('#repeatBtn').textContent = state.repeat === 'list' ? 'Repeat: list' : 'Repeat: off';
 }
 
+function renderResume() {
+  $('#resumeBtn').disabled = !state.current;
+}
+
 qualityEl.value = ['audio', 'low', 'auto'].includes(state.quality) ? state.quality : 'audio';
 state.quality = qualityEl.value;
+if (state.lastSearch) $('#searchInput').value = state.lastSearch;
+if (lastResults.length) {
+  renderResults();
+  moreBtn.classList.toggle('hidden', !continuation);
+}
+if (state.current) {
+  const minutes = Math.floor((state.position || 0) / 60);
+  const seconds = Math.floor((state.position || 0) % 60).toString().padStart(2, '0');
+  renderNow(state.current, `Saved at ${minutes}:${seconds} · tap Resume last`);
+}
 renderRepeat();
+renderResume();
 renderQueue();
 renderPlaylists();
 renderHistory();

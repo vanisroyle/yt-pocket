@@ -9,8 +9,8 @@ Inspired by [ytm-rs](https://github.com/grapedjuice/ytm-rs), it uses YouTube's a
 - No YouTube login or Google API key.
 - Audio-only, low-data video, and adaptive video modes.
 - Installable PWA shell with offline app files.
-- Playlists stored locally on the phone with reordering, shuffle, repeat-by-list behavior, and queueing.
-- Local watch history and per-video resume position for the current browser session.
+- Playlists stored locally on the device with touch-friendly management, reordering, shuffle, repeat-by-list behavior, and queueing.
+- Local watch history, persisted search context, and resume-last-playback support.
 - JSON export/import for playlist backup.
 - Dependency-free Node server and dependency-free frontend; the client is plain HTML/CSS/JS.
 
