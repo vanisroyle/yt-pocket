@@ -215,7 +215,7 @@ async function play(item, context = { type: 'single' }) {
     return;
   }
   const normalized = normalizeVideo(item);
-  if (current && Number.isFinite(video.currentTime)) {
+  if (current && current.id === loadedVideoId && Number.isFinite(video.currentTime)) {
     sessionStorage.setItem(`resume-${current.id}`, String(video.currentTime));
     if (state.current?.id === current.id) state.position = video.currentTime;
   }
