@@ -8,10 +8,10 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="YT Pocket">
   <title>YT Pocket</title>
-  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="manifest" href="/manifest.webmanifest?v=3">
   <link rel="apple-touch-icon" href="/icons/icon-180.png">
   <link rel="icon" type="image/png" href="/icons/icon-192.png">
-  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/styles.css?v=3">
 </head>
 <body>
   <header class="topbar">
@@ -20,7 +20,7 @@
       <span>YT Pocket</span>
     </div>
     <form id="searchForm" class="search" role="search">
-      <input id="searchInput" type="search" autocomplete="off" placeholder="Search or paste a YouTube link" aria-label="Search YouTube">
+      <input id="searchInput" type="search" enterkeyhint="search" autocomplete="off" placeholder="Search or paste link" aria-label="Search YouTube">
       <button type="submit">Search</button>
     </form>
   </header>
@@ -31,7 +31,7 @@
         <video id="video" controls playsinline preload="metadata"></video>
         <div id="emptyPlayer" class="empty-player">
           <strong>Lightweight YouTube, no account</strong>
-          <span>Search, queue videos, and keep playlists on this phone.</span>
+          <span>Search, queue videos, and keep playlists on this device.</span>
         </div>
       </div>
       <div class="now-row">
@@ -49,12 +49,13 @@
             <option value="auto">Adaptive video</option>
           </select>
         </label>
-        <button id="prevBtn" type="button">Previous</button>
-        <button id="nextBtn" type="button">Next</button>
-        <button id="pipBtn" type="button">Picture in picture</button>
-        <button id="addCurrentBtn" type="button">Add to playlist</button>
-        <button id="queueCurrentBtn" type="button">Queue again</button>
-        <button id="repeatBtn" type="button">Repeat: off</button>
+        <button id="prevBtn" class="needs-media" type="button">Previous</button>
+        <button id="nextBtn" class="needs-media" type="button">Next</button>
+        <button id="pipBtn" class="needs-media" type="button">Picture in picture</button>
+        <button id="addCurrentBtn" class="needs-media" type="button">Add to playlist</button>
+        <button id="queueCurrentBtn" class="needs-media" type="button">Queue again</button>
+        <button id="resumeBtn" type="button">Resume last</button>
+        <button id="repeatBtn" class="needs-media" type="button">Repeat: off</button>
       </div>
       <p id="status" class="status" role="status"></p>
     </section>
@@ -67,7 +68,7 @@
     </nav>
 
     <section id="tab-search" class="tab-panel active">
-      <div id="results" class="cards"></div>
+      <div id="results" class="cards"><div class="empty-state">Search for videos, paste a YouTube link, or save videos into offline playlists.</div></div>
       <button id="moreBtn" class="wide hidden" type="button">Load more</button>
     </section>
 
@@ -84,10 +85,10 @@
         <h2>Offline playlists</h2>
         <button id="newPlaylistBtn" type="button">New playlist</button>
       </div>
-      <p class="hint">Playlist names and video links stay in this browser storage on your phone. No YouTube account is used.</p>
+      <p class="hint">Playlist names and video links stay in this browser storage on this device. No YouTube account is used.</p>
       <div id="playlists"></div>
       <details class="data-tools">
-        <summary>Backup and restore</summary>
+        <summary>Playlist backup and restore</summary>
         <div class="row-actions">
           <button id="exportBtn" type="button">Export JSON</button>
           <label class="file-button">Import JSON<input id="importInput" type="file" accept="application/json"></label>
@@ -105,10 +106,12 @@
     </section>
   </main>
 
+  <div id="modalRoot" class="modal-root" aria-live="polite"></div>
+
   <footer>
     <span>No sign-in · local-only playlists · anonymous playback proxy</span>
   </footer>
 
-  <script src="/app.js" defer></script>
+  <script src="/app.js?v=3" defer></script>
 </body>
 </html>

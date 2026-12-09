@@ -149,7 +149,10 @@ function videoFromRenderer(v) {
     title: text(v.title),
     channel: text(v.ownerText) || text(v.longBylineText),
     channelId: v.ownerText?.runs?.[0]?.navigationEndpoint?.browseEndpoint?.browseId || null,
-    duration: text(v.lengthText) || (v.badges?.some((b) => text(b.metadataBadgeRenderer?.label).match(/live/i)) ? 'LIVE' : ''),
+    duration: text(v.lengthText) || ((v.badges || []).some((b) => {
+      const badge = b.metadataBadgeRenderer || {};
+      return /live/i.test(String(badge.label || '')) || badge.style === 'BADGE_STYLE_TYPE_LIVE_NOW';
+    }) || /watching/i.test(text(v.viewCountText)) ? 'LIVE' : ''),
     views: text(v.viewCountText),
     published: text(v.publishedTimeText),
     thumbnail: thumb.startsWith('//') ? `https:${thumb}` : thumb
@@ -380,7 +383,7 @@ async function serveStatic(req, res, pathname) {
     res.writeHead(200, {
       'Content-Type': type,
       'Content-Length': body.length,
-      'Cache-Control': file.endsWith('index.html') ? 'no-cache' : 'public, max-age=86400'
+      'Cache-Control': ['.html', '.css', '.js', '.webmanifest'].includes(extname(file)) ? 'no-cache' : 'public, max-age=86400'
     });
     res.end(body);
   } catch {
@@ -395,19 +398,25 @@ async function serveStatic(req, res, pathname) {
 
 const server = http.createServer(async (req, res) => {
   try {
-    const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    const host = req.headers.host || 'localhost';
+    if (host.startsWith('127.0.0.1')) {
+      res.writeHead(308, { Location: `http://localhost:${PORT}${req.url || '/'}` });
+      return res.end();
+    }
+    const url = new URL(req.url || '/', `http://${host}`);
     if (url.pathname === '/api/health') return sendJson(res, 200, { ok: true });
     if (url.pathname === '/api/search') {
       const q = (url.searchParams.get('q') || '').trim();
       if (!q) return sendJson(res, 400, { error: 'Missing q' });
       return sendJson(res, 200, await search(q, url.searchParams.get('page') || ''));
     }
-    const playerMatch = url.pathname.match(/^\/api\/player\/([a-zA-Z0-9_-]{6,20})$/);
+    const playerMatch = url.pathname.match(/^\/api\/player\/([a-zA-Z0-9_-]{11})$/);
     if (playerMatch) {
       const mode = ['audio', 'low', 'auto'].includes(url.searchParams.get('mode')) ? url.searchParams.get('mode') : 'auto';
       return sendJson(res, 200, await player(playerMatch[1], mode));
     }
     if (url.pathname === '/hls.m3u8') return proxyMedia(req, res, url);
+    if (url.pathname.startsWith('/api/')) return sendJson(res, 404, { error: 'Unknown API endpoint' });
     return serveStatic(req, res, decodeURIComponent(url.pathname));
   } catch (error) {
     console.error(error);

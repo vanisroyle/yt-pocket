@@ -47,7 +47,12 @@ button.primary, .search button {
 }
 button.quiet { background: transparent; }
 button.danger { color: var(--danger); }
-button:disabled { cursor: default; opacity: .5; }
+button:disabled { cursor: default; opacity: .45; }
+button.primary:disabled {
+  background: var(--surface-2);
+  border-color: var(--line);
+  color: var(--muted);
+}
 
 .topbar {
   position: sticky;
@@ -390,3 +395,95 @@ footer {
   .tabs { grid-area: tabs; top: 62px; grid-template-columns: 1fr; background: none; position: static; }
   main > section { grid-area: panel; }
 }
+
+/* In-app modal sheets */
+.modal-root {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: none;
+  align-items: end;
+  justify-content: center;
+  background: rgba(0, 0, 0, .58);
+  padding: 18px 12px calc(18px + env(safe-area-inset-bottom));
+}
+.modal-root.open { display: flex; }
+.modal-sheet {
+  width: min(480px, 100%);
+  max-height: min(76vh, 640px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: var(--surface);
+  box-shadow: 0 24px 70px rgba(0,0,0,.42);
+  padding: 16px;
+}
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.modal-head h3 { margin: 0; font-size: 19px; letter-spacing: -.02em; }
+.modal-close {
+  width: 40px;
+  min-width: 40px;
+  padding: 0;
+}
+.modal-body { display: grid; gap: 12px; }
+.modal-body input[type="text"] {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  outline: none;
+  background: var(--surface-2);
+  padding: 0 13px;
+}
+.modal-body input[type="text"]:focus { border-color: var(--accent); }
+.modal-actions { display: flex; justify-content: end; flex-wrap: wrap; gap: 8px; }
+.playlist-picker { display: grid; gap: 8px; }
+.playlist-choice {
+  display: flex;
+  width: 100%;
+  min-height: 52px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-radius: 15px;
+  text-align: left;
+}
+.playlist-choice span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.playlist-choice small { color: var(--muted); flex: none; }
+
+/* Larger touch targets for dense library rows */
+.playlist-item .row-actions button {
+  min-width: 42px;
+  min-height: 42px;
+}
+
+@media (max-width: 680px) {
+  .player-card:not(.is-playing) .video-shell { display: none; }
+  .player-card:not(.is-playing) .now-row { padding-top: 15px; }
+  .player-card:not(.is-playing) .now-row img { display: none; }
+  .player-card:not(.is-playing) .needs-media { display: none; }
+  .tabs {
+    background: var(--bg);
+    border-radius: 0 0 14px 14px;
+  }
+}
+
+@media (min-width: 900px) {
+  .tabs {
+    position: sticky;
+    top: 70px;
+    z-index: 8;
+    background: var(--bg);
+    border-radius: 0 0 14px 14px;
+  }
+}
+
+/* Keep idle playback controls compact on every viewport; the surface appears when media starts. */
+.player-card:not(.is-playing) .video-shell { display: none; }
+.player-card:not(.is-playing) .needs-media { display: none; }
