@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101418">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="YT Pocket">
+  <title>YT Pocket</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/icon-180.png">
+  <link rel="icon" type="image/png" href="/icons/icon-192.png">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand" aria-label="YT Pocket">
+      <span class="mark">▶</span>
+      <span>YT Pocket</span>
+    </div>
+    <form id="searchForm" class="search" role="search">
+      <input id="searchInput" type="search" autocomplete="off" placeholder="Search or paste a YouTube link" aria-label="Search YouTube">
+      <button type="submit">Search</button>
+    </form>
+  </header>
+
+  <main>
+    <section class="player-card" aria-label="Player">
+      <div class="video-shell">
+        <video id="video" controls playsinline preload="metadata"></video>
+        <div id="emptyPlayer" class="empty-player">
+          <strong>Lightweight YouTube, no account</strong>
+          <span>Search, queue videos, and keep playlists on this phone.</span>
+        </div>
+      </div>
+      <div class="now-row">
+        <img id="nowThumb" alt="" hidden>
+        <div class="now-text">
+          <strong id="nowTitle">Nothing playing</strong>
+          <span id="nowMeta">Choose a video to start.</span>
+        </div>
+      </div>
+      <div class="control-grid">
+        <label>Quality
+          <select id="quality">
+            <option value="audio">Audio only · smallest</option>
+            <option value="low">Low data video</option>
+            <option value="auto">Adaptive video</option>
+          </select>
+        </label>
+        <button id="prevBtn" type="button">Previous</button>
+        <button id="nextBtn" type="button">Next</button>
+        <button id="pipBtn" type="button">Picture in picture</button>
+        <button id="addCurrentBtn" type="button">Add to playlist</button>
+        <button id="queueCurrentBtn" type="button">Queue again</button>
+        <button id="repeatBtn" type="button">Repeat: off</button>
+      </div>
+      <p id="status" class="status" role="status"></p>
+    </section>
+
+    <nav class="tabs" aria-label="Sections">
+      <button class="active" data-tab="search" type="button">Search</button>
+      <button data-tab="queue" type="button">Queue <span id="queueCount">0</span></button>
+      <button data-tab="library" type="button">Playlists</button>
+      <button data-tab="history" type="button">History</button>
+    </nav>
+
+    <section id="tab-search" class="tab-panel active">
+      <div id="results" class="cards"></div>
+      <button id="moreBtn" class="wide hidden" type="button">Load more</button>
+    </section>
+
+    <section id="tab-queue" class="tab-panel">
+      <div class="section-head">
+        <h2>Up next</h2>
+        <button id="clearQueueBtn" type="button">Clear</button>
+      </div>
+      <div id="queueList" class="cards compact-list"></div>
+    </section>
+
+    <section id="tab-library" class="tab-panel">
+      <div class="section-head">
+        <h2>Offline playlists</h2>
+        <button id="newPlaylistBtn" type="button">New playlist</button>
+      </div>
+      <p class="hint">Playlist names and video links stay in this browser storage on your phone. No YouTube account is used.</p>
+      <div id="playlists"></div>
+      <details class="data-tools">
+        <summary>Backup and restore</summary>
+        <div class="row-actions">
+          <button id="exportBtn" type="button">Export JSON</button>
+          <label class="file-button">Import JSON<input id="importInput" type="file" accept="application/json"></label>
+        </div>
+        <textarea id="backupText" spellcheck="false" placeholder="Exported playlist JSON appears here"></textarea>
+      </details>
+    </section>
+
+    <section id="tab-history" class="tab-panel">
+      <div class="section-head">
+        <h2>History</h2>
+        <button id="clearHistoryBtn" type="button">Clear</button>
+      </div>
+      <div id="historyList" class="cards compact-list"></div>
+    </section>
+  </main>
+
+  <footer>
+    <span>No sign-in · local-only playlists · anonymous playback proxy</span>
+  </footer>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>
