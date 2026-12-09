@@ -399,10 +399,6 @@ async function serveStatic(req, res, pathname) {
 const server = http.createServer(async (req, res) => {
   try {
     const host = req.headers.host || 'localhost';
-    if (host.startsWith('127.0.0.1')) {
-      res.writeHead(308, { Location: `http://localhost:${PORT}${req.url || '/'}` });
-      return res.end();
-    }
     const url = new URL(req.url || '/', `http://${host}`);
     if (url.pathname === '/api/health') return sendJson(res, 200, { ok: true });
     if (url.pathname === '/api/search') {
