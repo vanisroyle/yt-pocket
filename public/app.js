@@ -171,7 +171,7 @@ async function search(query, append = false) {
     if (request !== searchRequest) return;
     continuation = data.continuation || '';
     const videos = (data.videos || []).map(normalizeVideo);
-    lastResults = (append ? [...lastResults, ...videos] : videos).slice(0, 60);
+    lastResults = append ? [...lastResults, ...videos] : videos;
     state.lastSearch = query;
     save();
     renderResults();
